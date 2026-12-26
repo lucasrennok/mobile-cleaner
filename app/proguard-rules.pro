@@ -1,0 +1,4 @@
+-keep class androidx.room.RoomDatabase
+-keepnames class * extends androidx.room.RoomDatabase
+-dontwarn androidx.room.paging.**
+-keepattributes SourceFile,LineNumberTable
