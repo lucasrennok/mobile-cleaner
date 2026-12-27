@@ -48,7 +48,9 @@ class WifiShellTest {
 
     @Before fun saveNetwork() {
         assumeTrue(Build.VERSION.SDK_INT >= 30)
-        run("cmd wifi connect-network RedeDeTeste wpa2 senha-de-teste")
+        // Criar uma rede pelo shell exige root, que só o emulador tem. Ler e apagar, não: é isso que o app faz.
+        assumeTrue("Emulador sem root", "uid=0" in run("su 0 id"))
+        run("su 0 cmd wifi connect-network RedeDeTeste wpa2 senha-de-teste")
     }
 
     @After fun clean() {

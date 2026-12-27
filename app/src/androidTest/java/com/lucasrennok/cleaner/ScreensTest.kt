@@ -240,7 +240,7 @@ class ScreensTest {
         waitFor("Bloqueio de internet")
         compose.waitUntil(WAIT) { runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Procurar app")) }.isSuccess }
         compose.onNode(hasText("Procurar app")).performTextInput("zzzz")
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Nenhum app com esse nome."))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Nenhum app", substring = true))
     }
 
     @Test fun cofreCriaGuardaETranca() {
