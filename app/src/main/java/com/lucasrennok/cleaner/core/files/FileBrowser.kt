@@ -1,11 +1,15 @@
 package com.lucasrennok.cleaner.core.files
 
 import java.io.File
+import java.io.FileOutputStream
+import java.io.FilterOutputStream
 import java.io.IOException
+import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.LinkOption
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.BasicFileAttributes
+import java.util.UUID
 
 data class FileEntry(
     val file: File,
@@ -82,6 +86,33 @@ class FileBrowser(private val guard: PathGuard) {
         if (renamed.exists()) throw IOException("Já existe um item com esse nome.")
         if (!target.renameTo(renamed)) throw IOException("Não foi possível renomear.")
         return renamed
+    }
+
+    /**
+     * Troca o conteúdo de um arquivo. O novo é gravado ao lado e só depois toma o lugar: se faltar espaço ou
+     * bateria no meio, o original continua inteiro.
+     */
+    @Throws(IOException::class)
+    fun overwrite(target: File, write: (OutputStream) -> Unit) {
+        if (!guard.canRemove(target)) throw IOException("Este arquivo é protegido.")
+        val folder = target.parentFile ?: throw IOException("Pasta inválida.")
+        requireWritable(folder)
+        val temporary = File(folder, ".${target.name}.${UUID.randomUUID()}.tmp")
+        try {
+            FileOutputStream(temporary).use { output ->
+                write(NotClosing(output))
+                output.fd.sync()
+            }
+            if (!temporary.renameTo(target)) throw IOException("O Android não deixou gravar em ${target.name}.")
+        } finally {
+            temporary.delete()
+        }
+    }
+
+    /** O zip do documento fecha a saída ao terminar, mas ela ainda precisa ir para o disco. */
+    private class NotClosing(output: OutputStream) : FilterOutputStream(output) {
+        override fun write(bytes: ByteArray, offset: Int, length: Int) = out.write(bytes, offset, length)
+        override fun close() = flush()
     }
 
     /** Copia ou move sem nunca substituir o que já está no destino. */

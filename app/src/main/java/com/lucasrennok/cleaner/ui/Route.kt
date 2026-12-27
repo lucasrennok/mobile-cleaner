@@ -10,6 +10,8 @@ enum class Route(val id: String, val title: String, val description: String, @pa
     SECURITY("security", "Segurança", "Falhas do celular e como resolver", R.drawable.ic_shield, true),
     VAULT("vault", "Cofre", "Senhas e códigos de 6 dígitos", R.drawable.ic_lock, true),
     APPS("apps", "Apps", "Gerais, da Xiaomi e do sistema", R.drawable.ic_apps, false),
+    RISKY_APPS("risky", "Apps com sinais de risco", "", R.drawable.ic_warning, false),
+    CACHE("cache", "Cache dos apps", "Quanto cada app guarda e como limpar", R.drawable.ic_broom, false),
     NETWORK("network", "Rede", "Wi-Fi, aparelhos e bloqueio de internet", R.drawable.ic_wifi, false),
     INTEGRITY("integrity", "Integridade", "Avisa se um arquivo importante mudar", R.drawable.ic_fingerprint, false),
     TRASH("trash", "Lixeira", "Restaurar ou apagar de vez", R.drawable.ic_trash, false),

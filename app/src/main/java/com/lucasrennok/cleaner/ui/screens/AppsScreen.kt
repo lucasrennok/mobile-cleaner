@@ -71,6 +71,12 @@ data class AppsState(val apps: List<InstalledApp>? = null, val usageAccess: Bool
 class AppsViewModel(graph: AppGraph) : BaseViewModel(graph) {
     private val _state = MutableStateFlow(AppsState())
     val state = _state.asStateFlow()
+    val settings = graph.settings.state
+
+    fun setTrusted(app: InstalledApp, trusted: Boolean) = graph.settings.update { current ->
+        val others = current.trustedApps.filterNot { it.startsWith("${app.packageName}|") }.toSet()
+        current.copy(trustedApps = if (trusted) others + app.trustKey else others)
+    }
     private var loading: Job? = null
 
     /** Ao voltar da desinstalação ou das configurações, a lista pode ter mudado. */
@@ -84,9 +90,10 @@ class AppsViewModel(graph: AppGraph) : BaseViewModel(graph) {
 }
 
 @Composable
-fun AppsScreen() {
+fun AppsScreen(onlyRisky: Boolean) {
     val viewModel = appViewModel { AppsViewModel(it) }
     val state by viewModel.state.collectAsStateWithLifecycle()
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
     val context = LocalContext.current
     var group by rememberSaveable { mutableStateOf(AppGroup.USER) }
     var text by rememberSaveable { mutableStateOf("") }
@@ -97,41 +104,42 @@ fun AppsScreen() {
     if (apps == null) {
         Column(Modifier.padding(16.dp)) { Working("Lendo os apps instalados") }
     } else {
-        val shown = remember(apps, group, text) {
-            apps.filter { it.group == group && (text.isBlank() || it.label.contains(text, true) || it.packageName.contains(text, true)) }
+        val shown = remember(apps, group, text, settings.trustedApps) {
+            apps.filter { (if (onlyRisky) it.needsAttention(settings.trustedApps) else it.group == group) && (text.isBlank() || it.label.contains(text, true) || it.packageName.contains(text, true)) }
         }
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
             item(key = "filter") {
                 OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), placeholder = { Text("Procurar app") }, leadingIcon = { AppIcon(R.drawable.ic_search) }, singleLine = true)
-                Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (onlyRisky) Hint("Sinal não é prova: apps bons também pedem essas permissões. Se você conhece o app, abra e marque que confia.", Modifier.padding(vertical = 8.dp))
+                else Row(Modifier.padding(vertical = 8.dp).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AppGroup.entries.forEach { option -> FilterChip(group == option, { group = option }, { Text("${option.label} (${apps.count { it.group == option }})") }) }
                 }
-                if (!state.usageAccess) {
+                if (!state.usageAccess && !onlyRisky) {
                     Hint("Sem o acesso de uso, o tamanho mostrado é só o do instalador e não dá para ver o último uso.")
                     SecondaryButton("Permitir acesso de uso", Modifier.padding(vertical = 8.dp)) { context.openSettings(Settings.ACTION_USAGE_ACCESS_SETTINGS) }
                 }
             }
-            items(shown, key = { it.packageName }) { app -> AppRow(app) { opened = app.packageName } }
-            if (shown.isEmpty()) item(key = "none") { Hint("Nenhum app aqui.", Modifier.padding(vertical = 16.dp)) }
+            items(shown, key = { it.packageName }) { app -> AppRow(app, app.needsAttention(settings.trustedApps)) { opened = app.packageName } }
+            if (shown.isEmpty()) item(key = "none") { Hint(if (onlyRisky) "Nenhum app com sinais de risco." else "Nenhum app aqui.", Modifier.padding(vertical = 16.dp)) }
         }
-        apps.firstOrNull { it.packageName == opened }?.let { AppSheet(it, onDismiss = { opened = null }) }
+        apps.firstOrNull { it.packageName == opened }?.let { AppSheet(it, trusted = it.trustKey in settings.trustedApps, onTrust = { value -> viewModel.setTrusted(it, value) }, onDismiss = { opened = null }) }
     }
 }
 
 @Composable
-private fun AppRow(app: InstalledApp, onClick: () -> Unit) {
+private fun AppRow(app: InstalledApp, warn: Boolean, onClick: () -> Unit) {
     val used = app.lastUsedAt?.let { ", usado em ${date(it)}" }.orEmpty()
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         PackageIcon(app.packageName)
         ItemRow(app.label, Modifier.weight(1f), detail = size(app.sizeBytes) + used, onClick = onClick) {
-            if (app.risk.level != RiskLevel.LOW) AppIcon(R.drawable.ic_warning, "Risco: ${app.risk.level.label}", tint = riskColor(app.risk.level))
+            if (warn) AppIcon(R.drawable.ic_warning, "Risco: ${app.risk.level.label}", tint = riskColor(app.risk.level))
         }
     }
 }
 
 /** O ícone é carregado só quando a linha aparece, fora da linha principal. */
 @Composable
-private fun PackageIcon(packageName: String) {
+fun PackageIcon(packageName: String) {
     val context = LocalContext.current
     val icon by produceState<ImageBitmap?>(null, packageName) {
         value = withContext(Dispatchers.IO) { runCatching { context.packageManager.getApplicationIcon(packageName).toBitmap(96, 96).asImageBitmap() }.getOrNull() }
@@ -141,7 +149,7 @@ private fun PackageIcon(packageName: String) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AppSheet(app: InstalledApp, onDismiss: () -> Unit) {
+private fun AppSheet(app: InstalledApp, trusted: Boolean, onTrust: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
     ModalBottomSheet(onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), containerColor = MaterialTheme.colorScheme.surfaceContainer) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 24.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -149,6 +157,14 @@ private fun AppSheet(app: InstalledApp, onDismiss: () -> Unit) {
             Hint("${app.packageName}\nVersão ${app.version}, ${size(app.sizeBytes)}${app.cacheBytes?.let { ", ${size(it)} de cache" }.orEmpty()}\nInstalado em ${date(app.installedAt)}")
             if (!app.isSystem) ItemRow("Risco: ${app.risk.level.label}", icon = if (app.risk.level == RiskLevel.LOW) R.drawable.ic_ok else R.drawable.ic_warning, iconTint = riskColor(app.risk.level))
             app.risk.reasons.forEach { Text("•  $it", style = MaterialTheme.typography.bodyMedium) }
+            when {
+                app.facts.isThisApp -> Hint("Este é o próprio Mobile Cleaner. As permissões acima são as que ele usa para explorar, limpar e analisar.")
+                trusted -> {
+                    Hint("Você marcou que confia. O aviso volta se o app ganhar uma permissão perigosa nova.")
+                    SecondaryButton("Deixar de confiar") { onTrust(false) }
+                }
+                app.risk.level != RiskLevel.LOW -> SecondaryButton("Confio neste app", icon = R.drawable.ic_verified) { onTrust(true) }
+            }
             SecondaryButton("Permissões, cache e armazenamento", icon = R.drawable.ic_settings) {
                 context.tryStart(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, "package:${app.packageName}".toUri()))
             }

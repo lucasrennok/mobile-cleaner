@@ -1,11 +1,5 @@
 package com.lucasrennok.cleaner.ui.screens
 
-import android.content.Intent
-import android.os.Build
-import android.os.storage.StorageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.RequiresApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -15,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.HorizontalDivider
@@ -39,12 +34,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.state.ToggleableState
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasrennok.cleaner.AppGraph
 import com.lucasrennok.cleaner.R
 import com.lucasrennok.cleaner.core.files.CleanupCategory
 import com.lucasrennok.cleaner.core.files.CleanupPlan
-import com.lucasrennok.cleaner.core.files.FileKind
 import com.lucasrennok.cleaner.core.files.FoundFile
 import com.lucasrennok.cleaner.core.files.RemovalMode
 import com.lucasrennok.cleaner.core.files.StorageReport
@@ -56,19 +51,23 @@ import com.lucasrennok.cleaner.ui.Route
 import com.lucasrennok.cleaner.ui.appViewModel
 import com.lucasrennok.cleaner.ui.components.AppIcon
 import com.lucasrennok.cleaner.ui.components.EmptyState
+import com.lucasrennok.cleaner.ui.components.FileThumb
 import com.lucasrennok.cleaner.ui.components.Hint
 import com.lucasrennok.cleaner.ui.components.ItemRow
 import com.lucasrennok.cleaner.ui.components.PrimaryButton
 import com.lucasrennok.cleaner.ui.components.SecondaryButton
 import com.lucasrennok.cleaner.ui.components.Working
 import com.lucasrennok.cleaner.ui.components.date
-import com.lucasrennok.cleaner.ui.components.iconOf
+import com.lucasrennok.cleaner.ui.viewer.ViewerViewModel
+import com.lucasrennok.cleaner.ui.viewer.viewerViewModel
+import java.io.File
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.getAndUpdate
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 
 data class CleanState(
     val report: StorageReport? = null,
@@ -85,6 +84,11 @@ class CleanViewModel(graph: AppGraph) : BaseViewModel(graph) {
     val state = _state.asStateFlow()
     val settings = graph.settings.state
     private var scan: Job? = null
+
+    init {
+        // O que for apagado no explorador ou no visualizador também sai desta lista.
+        viewModelScope.launch { graph.filesChanged.collect { if (it.isNotEmpty()) forget(it) } }
+    }
 
     fun scan() {
         scan?.cancel()
@@ -109,8 +113,6 @@ class CleanViewModel(graph: AppGraph) : BaseViewModel(graph) {
     }
 
     fun ask() = _state.update { state -> state.copy(plan = CleanupPlan(state.report?.cleanup.orEmpty().values.flatten().filter { it.path in state.selected })) }
-
-    fun ask(file: FoundFile) = _state.update { it.copy(plan = CleanupPlan(listOf(file))) }
 
     fun dismiss() = _state.update { it.copy(plan = null) }
 
@@ -145,6 +147,7 @@ fun CleanScreen(open: (Route) -> Unit) = NeedsStorage {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    val viewer = viewerViewModel()
 
     Column(Modifier.fillMaxSize()) {
         val report = state.report
@@ -156,7 +159,7 @@ fun CleanScreen(open: (Route) -> Unit) = NeedsStorage {
                     Tab(tab == 0, { tab = 0 }, text = { Text("Para limpar") })
                     Tab(tab == 1, { tab = 1 }, text = { Text("Espaço") })
                 }
-                if (tab == 0) CleanupList(report, state, viewModel, open, Modifier.weight(1f)) else SpaceList(report, viewModel, Modifier.weight(1f))
+                if (tab == 0) CleanupList(report, state, viewModel, viewer, open, Modifier.weight(1f)) else SpaceList(report, viewer, Modifier.weight(1f))
                 state.removing?.let { (done, total) -> Column(Modifier.padding(horizontal = 16.dp)) { Working("Apagando $done de $total", done / total.coerceAtLeast(1).toFloat()) } }
                 Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Text("${count(state.selected.size, "selecionado", "selecionados")}\n${size(state.selectedBytes)}", Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
@@ -171,10 +174,10 @@ fun CleanScreen(open: (Route) -> Unit) = NeedsStorage {
 }
 
 @Composable
-private fun CleanupList(report: StorageReport, state: CleanState, viewModel: CleanViewModel, open: (Route) -> Unit, modifier: Modifier) {
+private fun CleanupList(report: StorageReport, state: CleanState, viewModel: CleanViewModel, viewer: ViewerViewModel, open: (Route) -> Unit, modifier: Modifier) {
     var expanded by rememberSaveable { mutableStateOf<CleanupCategory?>(null) }
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp)) {
-        if (Build.VERSION.SDK_INT >= 30) item(key = "cache") { AppCacheRow() }
+        item(key = "cache") { ItemRow("Cache dos apps", detail = "Quanto cada app guarda e como limpar.", icon = R.drawable.ic_broom, onClick = { open(Route.CACHE) }) }
         item(key = "trash") { ItemRow("Lixeira", detail = "O espaço só volta quando ela é esvaziada.", icon = R.drawable.ic_trash, onClick = { open(Route.TRASH) }) }
         if (report.cleanup.isEmpty()) item(key = "none") { Hint("Nada para limpar por aqui.", Modifier.padding(vertical = 16.dp)) }
         report.cleanup.forEach { (category, items) ->
@@ -184,9 +187,14 @@ private fun CleanupList(report: StorageReport, state: CleanState, viewModel: Cle
             }
             if (expanded == category) {
                 items(items, key = { "${category.name}:${it.path}" }) { file ->
-                    Row(Modifier.fillMaxWidth().clickable { viewModel.toggle(file) }.padding(start = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(file.path in state.selected, { viewModel.toggle(file) })
-                        Column(Modifier.weight(1f).padding(vertical = 6.dp)) {
+                    val isFolder = category == CleanupCategory.EMPTY_FOLDERS
+                    Row(
+                        Modifier.fillMaxWidth().clickable(onClickLabel = if (isFolder) "Selecionar" else "Ver") { if (isFolder) viewModel.toggle(file) else viewer.open(File(file.path)) },
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Checkbox(file.path in state.selected, { viewModel.toggle(file) }, Modifier.semantics { contentDescription = "Selecionar ${file.name}" })
+                        if (isFolder) AppIcon(R.drawable.ic_folder, modifier = Modifier.size(44.dp).padding(8.dp)) else FileThumb(file.path, file.modifiedAt)
+                        Column(Modifier.weight(1f).padding(start = 12.dp, top = 6.dp, bottom = 6.dp)) {
                             Text(file.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
                             Text("${file.path.substringBeforeLast('/')}  ·  ${date(file.modifiedAt)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.StartEllipsis)
                         }
@@ -195,6 +203,7 @@ private fun CleanupList(report: StorageReport, state: CleanState, viewModel: Cle
                 }
             }
         }
+        if (expanded != null) item(key = "tip") { Hint("Toque no arquivo para ver antes de decidir. A caixinha marca para limpar.", Modifier.padding(top = 12.dp)) }
         item(key = "refresh") { Row(Modifier.padding(top = 16.dp)) { SecondaryButton("Analisar de novo", icon = R.drawable.ic_refresh, onClick = viewModel::scan) } }
     }
 }
@@ -221,22 +230,8 @@ private fun CategoryRow(category: CleanupCategory, items: List<FoundFile>, selec
     }
 }
 
-/** O Android não deixa um app limpar o cache dos outros, mas tem uma tela do sistema que limpa todos. */
-@RequiresApi(30)
 @Composable
-private fun AppCacheRow() {
-    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
-    ItemRow("Cache de todos os apps", detail = "Abre a limpeza do próprio Android.", icon = R.drawable.ic_apps, onClick = {
-        try {
-            launcher.launch(Intent(StorageManager.ACTION_CLEAR_APP_CACHE))
-        } catch (_: android.content.ActivityNotFoundException) {
-            // Alguns fabricantes tiram essa tela; não há alternativa sem root.
-        }
-    })
-}
-
-@Composable
-private fun SpaceList(report: StorageReport, viewModel: CleanViewModel, modifier: Modifier) {
+private fun SpaceList(report: StorageReport, viewer: ViewerViewModel, modifier: Modifier) {
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp)) {
         item {
             Text("${size(report.totalBytes)} em ${report.totalFiles} arquivos", style = MaterialTheme.typography.titleMedium)
@@ -248,7 +243,10 @@ private fun SpaceList(report: StorageReport, viewModel: CleanViewModel, modifier
         items(report.bytesByFolder) { (name, bytes) -> Meter(name, bytes, report.totalBytes) }
         item { Text("Maiores arquivos", Modifier.padding(top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall) }
         items(report.largest, key = { it.path }) { file ->
-            ItemRow(file.name, detail = file.path.substringBeforeLast('/'), icon = iconOf(FileKind.of(file.name)), detailLines = 1, onClick = { viewModel.ask(file) }) { Text(size(file.sizeBytes)) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                FileThumb(file.path, file.modifiedAt)
+                ItemRow(file.name, Modifier.weight(1f).padding(start = 12.dp), detail = file.path.substringBeforeLast('/'), detailLines = 1, onClick = { viewer.open(File(file.path)) }) { Text(size(file.sizeBytes)) }
+            }
         }
     }
 }

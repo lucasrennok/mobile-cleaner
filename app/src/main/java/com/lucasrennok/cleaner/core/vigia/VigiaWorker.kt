@@ -87,7 +87,7 @@ class VigiaWorker(appContext: Context, params: WorkerParameters) : CoroutineWork
         try {
             val apps = graph.apps.load { !isStopped }
             if (isStopped) return@withContext Result.success()
-            val findings = DeviceAudit.evaluate(DeviceFactsReader(applicationContext).read(apps), LocalDate.now())
+            val findings = DeviceAudit.evaluate(DeviceFactsReader(applicationContext).read(apps, graph.settings.current.trustedApps), LocalDate.now())
             val volume = graph.guard.volumes.firstOrNull()
             val apks = File(volume, "Download").listFiles { file -> file.name.endsWith(".apk", ignoreCase = true) }.orEmpty().mapTo(HashSet()) { it.name }
             val lowSpace = volume != null && VigiaRules.isLowSpace(volume.usableSpace, volume.totalSpace)

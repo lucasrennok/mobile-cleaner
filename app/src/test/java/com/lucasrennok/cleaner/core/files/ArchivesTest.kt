@@ -53,6 +53,42 @@ class ArchivesTest {
         assertFalse(File(volume, "bomba").exists())
     }
 
+    @Test fun `tira um item so, com o destino escolhido por quem chama`() {
+        val file = zip("a.zip", "sub/b.txt" to "dois".toByteArray(), "../fora.txt" to "mau".toByteArray())
+        val target = File(folder.newFolder("previa"), "b.txt")
+        archives.extractOne(file, "sub/b.txt", target)
+        assertEquals("dois", target.readText())
+        val other = File(target.parentFile, "seguro.txt")
+        archives.extractOne(file, "../fora.txt", other)
+        assertEquals("mau", other.readText())
+        assertFalse(File(folder.root, "fora.txt").exists())
+        assertThrows(IOException::class.java) { archives.extractOne(file, "nao-existe", File(target.parentFile, "x")) }
+        val locked = archives.compress(listOf(target), volume, "trancado", "s3nha".toCharArray())
+        assertThrows(WrongPasswordException::class.java) { archives.extractOne(locked, "b.txt", other, "errada".toCharArray()) }
+        archives.extractOne(locked, "b.txt", other, "s3nha".toCharArray())
+        assertEquals("dois", other.readText())
+    }
+
+    @Test fun `mostra o zip como pastas`() {
+        fun entry(name: String, size: Long = 1) = ArchiveEntry(name, size, name.endsWith("/"), false)
+        val entries = listOf(entry("./leia.txt"), entry("fotos/praia/1.jpg", 5), entry("fotos/2.jpg", 7), entry("vazia/"), entry("win\\x.txt"))
+        assertEquals(listOf("fotos", "vazia", "win", "leia.txt"), ArchiveTree.children(entries, "").map { it.name })
+        assertEquals(12L, ArchiveTree.children(entries, "").first().sizeBytes)
+        assertEquals(listOf("praia", "2.jpg"), ArchiveTree.children(entries, "fotos").map { it.name })
+        assertEquals("fotos/praia/1.jpg", ArchiveTree.children(entries, "fotos/praia").single().entryName)
+        assertEquals("fotos", ArchiveTree.parent("fotos/praia"))
+        assertEquals("", ArchiveTree.parent("fotos"))
+    }
+
+    @Test fun `reconhece texto`() {
+        fun read(bytes: ByteArray) = TextFiles.read(File(volume, "t").apply { writeBytes(bytes) })?.text
+        assertEquals("olá\n", read("olá\n".toByteArray()))
+        assertEquals("ol\u00e1", read("olá".toByteArray(Charsets.ISO_8859_1)))
+        assertEquals("", read(ByteArray(0)))
+        assertEquals(null, read(byteArrayOf(1, 0, 2)))
+        assertTrue(TextFiles.read(File(volume, "t").apply { writeText("á".repeat(200_000)) })!!.truncated)
+    }
+
     @Test fun `limite de itens`() {
         val few = Archives(guard, Archives.Limits(maxEntries = 3))
         val many = zip("muitos.zip", *Array(5) { "$it.txt" to byteArrayOf(1) })

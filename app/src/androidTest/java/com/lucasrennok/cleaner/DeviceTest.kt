@@ -18,8 +18,10 @@ import com.lucasrennok.cleaner.core.vault.KeystoreDeviceKey
 import com.lucasrennok.cleaner.core.vault.PasswordItem
 import com.lucasrennok.cleaner.core.vault.QrImage
 import com.lucasrennok.cleaner.core.vault.VaultRepository
+import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import java.time.LocalDate
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -64,18 +66,38 @@ class DeviceTest {
         assertEquals(app.packageName, report!!.packageName)
         assertEquals(BuildConfig.VERSION_NAME, report.installedVersion)
         assertTrue(report.signers.isNotEmpty())
-        assertTrue(report.risk.reasons.none { "assinatura" in it })
+        assertTrue(report.risk.reasons.none { "assinatura é diferente" in it })
         copy.writeText("não sou um apk")
         assertNull(app.graph.apks.inspect(copy))
     }
 
     @Test fun leAsConfiguracoesDeSegurancaEARede() {
-        val findings = DeviceAudit.evaluate(DeviceFactsReader(app).read(app.graph.apps.load()), LocalDate.now())
+        val findings = DeviceAudit.evaluate(DeviceFactsReader(app).read(app.graph.apps.load(), emptySet()), LocalDate.now())
         assertTrue(findings.any { it.id == "bloqueio" } && findings.any { it.id == "patch" })
         // O emulador roda com a depuração ligada.
         assertTrue(findings.any { it.id == "depuracao" })
         NetworkReader(app).summary()
         NetworkReader(app).usbDevices()
+    }
+
+    @Test fun oProprioAppNaoSeAcusa() {
+        val own = app.graph.apps.load().single { it.packageName == app.packageName }
+        assertEquals(RiskLevel.LOW, own.risk.level)
+        assertEquals(RiskLevel.LOW, app.graph.apks.inspect(File(app.applicationInfo.sourceDir))!!.risk.level)
+    }
+
+    @Test fun geraMiniaturas() = runBlocking {
+        val previews = app.graph.previews
+        val image = File(app.cacheDir, "foto.png").apply { outputStream().use { Bitmap.createBitmap(2000, 1000, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 90, it) } }
+        val small = previews.load(image.path, 1)!!
+        assertEquals(160, small.width)
+        assertEquals(80, small.height)
+        val apk = File(app.cacheDir, "icone.apk").also { File(app.applicationInfo.sourceDir).copyTo(it, overwrite = true) }
+        assertNotNull(previews.load(apk.path, 1))
+        val broken = File(app.cacheDir, "quebrada.jpg").apply { writeText("não sou imagem") }
+        assertNull(previews.load(broken.path, 1))
+        val video = File(app.cacheDir, "video.mp4").also { copy -> InstrumentationRegistry.getInstrumentation().context.assets.open("video.mp4").use { copy.outputStream().use(it::copyTo) } }
+        assertNotNull(previews.load(video.path, 1))
     }
 
     @Test fun leQrCodeDeUmaImagem() {

@@ -57,7 +57,7 @@ class SecurityViewModel(graph: AppGraph) : BaseViewModel(graph) {
         running?.cancel()
         running = work("A verificação não terminou.") {
             val apps = graph.apps.load { isActive }
-            if (isActive) findings.value = DeviceAudit.evaluate(DeviceFactsReader(application).read(apps), LocalDate.now())
+            if (isActive) findings.value = DeviceAudit.evaluate(DeviceFactsReader(application).read(apps, graph.settings.current.trustedApps), LocalDate.now())
         }
     }
 
@@ -123,7 +123,7 @@ private fun FindingCard(finding: Finding, open: (Route) -> Unit) {
                 Text(finding.title, style = MaterialTheme.typography.titleMedium)
                 Hint(finding.explanation)
                 finding.tip?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
-                if (finding.id == "apps") SecondaryButton("Ver apps") { open(Route.APPS) }
+                if (finding.id == "apps") SecondaryButton("Ver apps") { open(Route.RISKY_APPS) }
                 finding.settingsAction?.takeIf { finding.severity != Severity.OK }?.let { action -> SecondaryButton("Abrir configuração") { context.openSettings(action) } }
             }
         }

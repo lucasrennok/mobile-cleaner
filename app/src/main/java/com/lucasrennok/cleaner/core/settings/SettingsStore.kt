@@ -19,7 +19,8 @@ data class AppSettings(
     val vigiaHours: Int = 12,
     val logRetentionDays: Int = 30,
     val vaultLockMinutes: Int = 2,
-    val blockedApps: Set<String> = emptySet()
+    val blockedApps: Set<String> = emptySet(),
+    val trustedApps: Set<String> = emptySet()
 )
 
 class SettingsStore(private val preferences: SharedPreferences) {
@@ -40,6 +41,7 @@ class SettingsStore(private val preferences: SharedPreferences) {
             putInt("log_days", next.logRetentionDays)
             putInt("vault_minutes", next.vaultLockMinutes)
             putStringSet("blocked", next.blockedApps)
+            putStringSet("trusted", next.trustedApps)
         }
         _state.value = next
     }
@@ -55,7 +57,8 @@ class SettingsStore(private val preferences: SharedPreferences) {
             vigiaHours = preferences.getInt("vigia_hours", default.vigiaHours),
             logRetentionDays = preferences.getInt("log_days", default.logRetentionDays),
             vaultLockMinutes = preferences.getInt("vault_minutes", default.vaultLockMinutes),
-            blockedApps = preferences.getStringSet("blocked", emptySet()).orEmpty().toSet()
+            blockedApps = preferences.getStringSet("blocked", emptySet()).orEmpty().toSet(),
+            trustedApps = preferences.getStringSet("trusted", emptySet()).orEmpty().toSet()
         )
     }
 

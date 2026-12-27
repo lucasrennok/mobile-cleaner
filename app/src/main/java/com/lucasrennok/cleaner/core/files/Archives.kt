@@ -2,6 +2,7 @@ package com.lucasrennok.cleaner.core.files
 
 import java.io.BufferedInputStream
 import java.io.File
+import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.zip.GZIPInputStream
@@ -30,9 +31,10 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
     @Throws(IOException::class)
     fun list(archive: File, password: CharArray? = null): List<ArchiveEntry> {
         val entries = ArrayList<ArchiveEntry>()
-        read(archive, password, withContent = false) { entry, _ ->
+        read(archive, password) { entry, _ ->
             if (entries.size >= limits.maxEntries) throw IOException("O arquivo tem itens demais.")
             entries += entry
+            true
         }
         return entries
     }
@@ -45,7 +47,7 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
         if (!destination.mkdir()) throw IOException("Não foi possível criar a pasta de destino.")
         val budget = Budget(archive.length(), parent.usableSpace - FileBrowser.FREE_MARGIN, isActive)
         try {
-            read(archive, password, withContent = true) { entry, content ->
+            read(archive, password) { entry, open ->
                 budget.countEntry()
                 val target = resolveInside(destination, entry.name)
                 if (entry.isDirectory) {
@@ -54,22 +56,50 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
                     val folder = target.parentFile!!
                     if (!folder.isDirectory && !folder.mkdirs()) throw IOException("Não foi possível criar ${folder.name}.")
                     if (target.exists()) throw IOException("O arquivo compactado repete o nome ${entry.name}.")
-                    target.outputStream().use { output ->
-                        val buffer = ByteArray(BUFFER)
-                        while (true) {
-                            val size = content!!.read(buffer)
-                            if (size < 0) break
-                            budget.countBytes(size)
-                            output.write(buffer, 0, size)
-                        }
-                    }
+                    copy(open, target, budget)
                 }
+                true
             }
         } catch (error: Exception) {
             FileTree.delete(destination)
             throw error
         }
         return destination
+    }
+
+    /** Tira um item só, para ver ou guardar. O nome dentro do zip não decide onde ele é gravado: quem chama decide. */
+    @Throws(IOException::class)
+    fun extractOne(archive: File, entryName: String, target: File, password: CharArray? = null, isActive: () -> Boolean = { true }) {
+        val folder = target.parentFile ?: throw IOException("Destino inválido.")
+        val budget = Budget(archive.length(), folder.usableSpace - FileBrowser.FREE_MARGIN, isActive)
+        var found = false
+        try {
+            read(archive, password) { entry, open ->
+                if (entry.name == entryName && !entry.isDirectory) {
+                    found = true
+                    copy(open, target, budget)
+                }
+                !found
+            }
+        } catch (error: Exception) {
+            target.delete()
+            throw error
+        }
+        if (!found) throw IOException("O item não está mais no arquivo compactado.")
+    }
+
+    private fun copy(open: () -> InputStream, target: File, budget: Budget) {
+        open().use { input ->
+            target.outputStream().use { output ->
+                val buffer = ByteArray(BUFFER)
+                while (true) {
+                    val size = input.read(buffer)
+                    if (size < 0) break
+                    budget.countBytes(size)
+                    output.write(buffer, 0, size)
+                }
+            }
+        }
     }
 
     /** Cria um .zip com os itens. Com senha, usa AES-256. */
@@ -95,29 +125,29 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
         return destination
     }
 
-    private fun read(archive: File, password: CharArray?, withContent: Boolean, onEntry: (ArchiveEntry, InputStream?) -> Unit) {
+    /** [onEntry] recebe o item e um jeito de abrir o conteúdo dele, e devolve se a leitura continua. */
+    private fun read(archive: File, password: CharArray?, onEntry: (ArchiveEntry, () -> InputStream) -> Boolean) {
         when (formatOf(archive.name) ?: throw IOException("Formato não suportado.")) {
-            Format.ZIP -> readZip(archive, password, withContent, onEntry)
-            Format.SEVEN_ZIP -> readSevenZip(archive, password, withContent, onEntry)
+            Format.ZIP -> readZip(archive, password, onEntry)
+            Format.SEVEN_ZIP -> readSevenZip(archive, password, onEntry)
             Format.TAR -> readTar(archive.inputStream(), onEntry)
             Format.TAR_GZ -> readTar(GZIPInputStream(archive.inputStream()), onEntry)
             Format.TAR_BZ2 -> readTar(BZip2CompressorInputStream(BufferedInputStream(archive.inputStream())), onEntry)
             Format.TAR_XZ -> readTar(XZCompressorInputStream(BufferedInputStream(archive.inputStream()), false, XZ_MEMORY_KB), onEntry)
-            Format.GZ -> GZIPInputStream(archive.inputStream()).use { onEntry(ArchiveEntry(baseName(archive.name), -1, isDirectory = false, encrypted = false), it) }
+            Format.GZ -> onEntry(ArchiveEntry(baseName(archive.name), -1, isDirectory = false, encrypted = false)) { GZIPInputStream(archive.inputStream()) }
         }
     }
 
-    private fun readZip(archive: File, password: CharArray?, withContent: Boolean, onEntry: (ArchiveEntry, InputStream?) -> Unit) {
+    private fun readZip(archive: File, password: CharArray?, onEntry: (ArchiveEntry, () -> InputStream) -> Boolean) {
         try {
             ZipFile(archive, password).use { zip ->
                 for (header in zip.fileHeaders) {
                     val entry = ArchiveEntry(header.fileName, header.uncompressedSize, header.isDirectory, header.isEncrypted)
-                    if (!withContent || header.isDirectory) {
-                        onEntry(entry, null)
-                    } else {
+                    val goOn = onEntry(entry) {
                         if (header.isEncrypted && password == null) throw WrongPasswordException()
-                        zip.getInputStream(header).use { onEntry(entry, it) }
+                        zip.getInputStream(header)
                     }
+                    if (!goOn) break
                 }
             }
         } catch (error: ZipException) {
@@ -126,7 +156,7 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
         }
     }
 
-    private fun readSevenZip(archive: File, password: CharArray?, withContent: Boolean, onEntry: (ArchiveEntry, InputStream?) -> Unit) {
+    private fun readSevenZip(archive: File, password: CharArray?, onEntry: (ArchiveEntry, () -> InputStream) -> Boolean) {
         val builder = SevenZFile.builder().setFile(archive).setMaxMemoryLimitKb(XZ_MEMORY_KB)
         if (password != null) builder.setPassword(password)
         try {
@@ -134,7 +164,7 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
                 for (item in sevenZip.entries) {
                     if (item.isAntiItem) continue
                     val entry = ArchiveEntry(item.name ?: continue, item.size, item.isDirectory, encrypted = false)
-                    onEntry(entry, if (withContent && !item.isDirectory) sevenZip.getInputStream(item) else null)
+                    if (!onEntry(entry) { sevenZip.getInputStream(item) }) break
                 }
             }
         } catch (error: org.apache.commons.compress.PasswordRequiredException) {
@@ -142,14 +172,19 @@ class Archives(private val guard: PathGuard, private val limits: Limits = Limits
         }
     }
 
-    private fun readTar(source: InputStream, onEntry: (ArchiveEntry, InputStream?) -> Unit) {
+    private fun readTar(source: InputStream, onEntry: (ArchiveEntry, () -> InputStream) -> Boolean) {
         TarArchiveInputStream(BufferedInputStream(source, BUFFER)).use { tar ->
             while (true) {
                 val item = tar.nextEntry ?: break
                 if (!item.isDirectory && !item.isFile || item.isSymbolicLink || item.isLink) continue
-                onEntry(ArchiveEntry(item.name, item.size, item.isDirectory, encrypted = false), tar)
+                if (!onEntry(ArchiveEntry(item.name, item.size, item.isDirectory, encrypted = false)) { KeepOpen(tar) }) break
             }
         }
+    }
+
+    /** O tar é uma leitura só: fechar um item fecharia todos os seguintes. */
+    private class KeepOpen(source: InputStream) : FilterInputStream(source) {
+        override fun close() = Unit
     }
 
     private fun resolveInside(destination: File, rawName: String): File {

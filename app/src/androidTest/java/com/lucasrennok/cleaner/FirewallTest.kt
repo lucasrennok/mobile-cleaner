@@ -44,6 +44,9 @@ class FirewallTest {
         assertFalse("O app marcado ainda tem internet", shellHasNetwork())
         block(setOf(app.packageName))
         assertTrue("Quem não está marcado perdeu a internet", shellHasNetwork())
+        // "Todos" é a lista inteira de uma vez.
+        block(app.graph.apps.load().mapTo(HashSet()) { it.packageName } - app.packageName)
+        assertFalse("Com todos marcados, ainda há internet", shellHasNetwork())
         block(emptySet())
         assertTrue("A internet não voltou", shellHasNetwork())
     }

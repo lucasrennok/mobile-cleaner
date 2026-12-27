@@ -1,9 +1,11 @@
 package com.lucasrennok.cleaner
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.v2.createAndroidComposeRule
@@ -15,11 +17,14 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.content.edit
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import com.lucasrennok.cleaner.core.docs.Spreadsheet
+import com.lucasrennok.cleaner.core.docs.TextDocument
 import com.lucasrennok.cleaner.ui.MainViewModel
 import com.lucasrennok.cleaner.ui.Route
 import java.io.File
@@ -71,7 +76,7 @@ class ScreensTest {
     @Test fun todasAsTelasAbrem() {
         val expected = mapOf(
             Route.FILES to "Interno", Route.CLEANER to "Veja o que ocupa espaço", Route.SECURITY to "loqueio de tela", Route.VAULT to "Criar o cofre",
-            Route.APPS to "Sistema (", Route.NETWORK to "Conexão", Route.INTEGRITY to "vigiado", Route.TRASH to "lixeira", Route.LOGS to "Apagar antigos",
+            Route.APPS to "Sistema (", Route.RISKY_APPS to "Sinal não é prova", Route.CACHE to "acesso de uso", Route.NETWORK to "Conexão", Route.INTEGRITY to "vigiado", Route.TRASH to "lixeira", Route.LOGS to "Apagar antigos",
             Route.SETTINGS to "Aparência", Route.HOME to "Ferramentas"
         )
         assertEquals(Route.entries.toSet(), expected.keys)
@@ -116,20 +121,123 @@ class ScreensTest {
         compose.waitUntil(WAIT) { old.exists() }
     }
 
-    @Test fun explorarEExtrairUmZip() {
-        val zip = File(volume, "Teste/dados.zip").apply { parentFile!!.mkdirs() }
-        ZipOutputStream(zip.outputStream()).use { it.putNextEntry(ZipEntry("dentro.txt")); it.write("oi".toByteArray()); it.closeEntry() }
+    private fun openTestFolder() {
         open(Route.FILES)
         waitFor("Interno")
         compose.waitUntil(WAIT) { runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Teste")) }.isSuccess }
         tap("Teste")
+    }
+
+    @Test fun verUmZipPorDentroEExtrair() {
+        val zip = File(volume, "Teste/dados.zip").apply { parentFile!!.mkdirs() }
+        ZipOutputStream(zip.outputStream()).use { it.putNextEntry(ZipEntry("pasta/dentro.txt")); it.write("conteúdo secreto".toByteArray()); it.closeEntry() }
+        openTestFolder()
         tap("dados.zip")
-        waitFor("dentro.txt")
-        tap("Extrair aqui")
-        val extracted = File(volume, "Teste/dados/dentro.txt")
-        compose.waitUntil(WAIT) { extracted.exists() && extracted.readText() == "oi" }
-        tap("Sistema")
-        waitFor("apex")
+        tap("pasta")
+        tap("dentro.txt")
+        waitFor("conteúdo secreto")
+        assertFalse("Ver não pode extrair", File(volume, "Teste/dentro.txt").exists())
+        tap("Extrair")
+        compose.waitUntil(WAIT) { File(volume, "Teste/dentro.txt").exists() }
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        waitFor("Voltar uma pasta")
+        tap("Extrair tudo")
+        val extracted = File(volume, "Teste/dados/pasta/dentro.txt")
+        compose.waitUntil(WAIT) { extracted.exists() && extracted.readText() == "conteúdo secreto" }
+    }
+
+    @Test fun verAImagemAntesDeApagarEVoltar() {
+        val photo = File(volume, "Teste/foto.png").apply { parentFile!!.mkdirs() }
+        photo.outputStream().use { Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 90, it) }
+        openTestFolder()
+        tap("foto.png")
+        compose.waitUntil(WAIT) { compose.onAllNodes(hasContentDescription("Imagem aberta")).fetchSemanticsNodes().isNotEmpty() }
+        tap("Apagar")
+        waitFor("Dá para restaurar")
+        compose.onNodeWithText("Cancelar").performClick()
+        assertTrue(photo.exists())
+        compose.onNodeWithContentDescription("Imagem aberta").assertExists()
+        tap("Apagar")
+        waitFor("Dá para restaurar")
+        compose.onAllNodesWithText("Mover para a lixeira")[1].performClick()
+        compose.waitUntil(WAIT) { !photo.exists() }
+        waitFor("Pasta vazia")
+    }
+
+    @Test fun oPlayerAbreOVideo() {
+        val video = File(volume, "Teste/video.mp4").apply { parentFile!!.mkdirs() }
+        InstrumentationRegistry.getInstrumentation().context.assets.open("video.mp4").use { input -> video.outputStream().use(input::copyTo) }
+        openTestFolder()
+        tap("video.mp4")
+        waitFor("Abrir com")
+        // Se o vídeo não abrisse, a tela trocaria para "Sem visualização".
+        Thread.sleep(8_000)
+        compose.onAllNodesWithText("Sem visualização").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        waitFor("Interno")
+    }
+
+    @Test fun editarUmTextoESalvar() {
+        val note = File(volume, "Teste/nota.txt").apply { parentFile!!.mkdirs(); writeText("primeira\r\nsegunda") }
+        openTestFolder()
+        tap("nota.txt")
+        tap("Editar")
+        waitForDescription("Texto do arquivo")
+        compose.onNodeWithContentDescription("Texto do arquivo").performTextReplacement("primeira\noutra")
+        compose.onNodeWithText("Fechar").performClick()
+        waitFor("Sair sem salvar?")
+        compose.onNodeWithText("Cancelar").performClick()
+        assertEquals("Nada muda antes de salvar", "primeira\r\nsegunda", note.readText())
+        tap("Salvar")
+        compose.waitUntil(WAIT) { note.readText() == "primeira\r\noutra" }
+        waitFor("Editar")
+        assertEquals("O temporário não pode sobrar", listOf("nota.txt"), note.parentFile!!.list()!!.toList())
+    }
+
+    @Test fun editarUmDocxEUmaPlanilha() {
+        val folder = File(volume, "Teste").apply { mkdirs() }
+        listOf("contrato.docx", "gastos.xlsx").forEach { name ->
+            InstrumentationRegistry.getInstrumentation().context.assets.open(name).use { input -> File(folder, name).outputStream().use(input::copyTo) }
+        }
+        openTestFolder()
+        tap("contrato.docx")
+        waitFor("Contrato de aluguel")
+        tap("Editar")
+        waitForDescription("Parágrafo")
+        compose.onAllNodes(hasContentDescription("Parágrafo")).onFirst().performTextReplacement("Contrato novo")
+        tap("Salvar")
+        compose.waitUntil(WAIT) { TextDocument(File(folder, "contrato.docx")).read().first().text == "Contrato novo" }
+        waitFor("Editar")
+        compose.onNodeWithContentDescription("Voltar").performClick()
+        tap("gastos.xlsx")
+        waitFor("120,5")
+        tap("Editar")
+        tap("120,5")
+        waitFor("Conteúdo")
+        compose.onNodeWithText("Conteúdo").performTextReplacement("99")
+        tap("Mudar")
+        tap("Salvar")
+        compose.waitUntil(WAIT) { Spreadsheet(File(folder, "gastos.xlsx")).read().first().cell(1, 1)?.text == "99" }
+    }
+
+    @Test fun asAbasDaRedeAbrem() {
+        open(Route.NETWORK)
+        waitFor("IP público")
+        tap("Ao redor")
+        compose.waitUntil(WAIT) { listOf("O Android pede a localização", "Procurar rede", "A localização está desligada").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+        tap("Salvas")
+        waitFor("Instalar o Shizuku")
+        waitFor("Ler QR Code de uma imagem")
+    }
+
+    private fun waitForDescription(text: String) = compose.waitUntil(WAIT) { compose.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty() }
+
+    @Test fun procurarNoBloqueioDeInternet() {
+        open(Route.NETWORK)
+        tap("Bloqueio")
+        compose.waitUntil(WAIT) { runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Procurar app")) }.isSuccess }
+        compose.onNode(hasText("Procurar app")).performTextInput("zzzz")
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Nenhum app com esse nome."))
     }
 
     @Test fun cofreCriaGuardaETranca() {

@@ -38,6 +38,8 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.SecureFlagPolicy
 import com.lucasrennok.cleaner.R
 import com.lucasrennok.cleaner.core.files.FileKind
 import java.text.SimpleDateFormat
@@ -137,9 +139,11 @@ fun SecondaryButton(text: String, modifier: Modifier = Modifier, @DrawableRes ic
 }
 
 @Composable
-fun ConfirmDialog(title: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit, danger: Boolean = true, enabled: Boolean = true, content: @Composable ColumnScope.() -> Unit) {
+fun ConfirmDialog(title: String, confirm: String, onDismiss: () -> Unit, onConfirm: () -> Unit, danger: Boolean = true, enabled: Boolean = true, secret: Boolean = false, content: @Composable ColumnScope.() -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
+        // Com um segredo na tela, capturas e gravações saem pretas.
+        properties = DialogProperties(securePolicy = if (secret) SecureFlagPolicy.SecureOn else SecureFlagPolicy.Inherit),
         title = { Text(title) },
         text = { Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp), content = content) },
         dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },

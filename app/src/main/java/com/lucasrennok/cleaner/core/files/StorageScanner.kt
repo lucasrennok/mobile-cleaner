@@ -14,7 +14,7 @@ enum class FileKind(val label: String, vararg val extensions: String) {
     IMAGE("Imagens", "jpg", "jpeg", "png", "gif", "webp", "heic", "bmp", "svg", "dng"),
     VIDEO("Vídeos", "mp4", "mkv", "webm", "avi", "mov", "3gp", "m4v"),
     AUDIO("Áudios", "mp3", "wav", "flac", "ogg", "opus", "m4a", "aac", "amr", "mid"),
-    DOCUMENT("Documentos", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "epub", "odt"),
+    DOCUMENT("Documentos", "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "md", "csv", "epub", "odt", "odp", "ods", "rtf", "docm", "xlsm", "pptm", "json", "xml", "log", "html"),
     ARCHIVE("Compactados", "zip", "rar", "7z", "tar", "gz", "tgz", "bz2", "xz", "jar"),
     APK("Instaladores (APK)", "apk", "apks", "xapk", "apkm"),
     OTHER("Outros");

@@ -12,3 +12,6 @@
 
 # O BouncyCastle cita classes de servidor (LDAP) que não existem no Android. O app usa só o Argon2id.
 -dontwarn javax.naming.**
+
+# O Shizuku cria esta classe pelo nome, em outro processo.
+-keep class com.lucasrennok.cleaner.core.net.WifiShell { public <init>(); }

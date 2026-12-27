@@ -83,11 +83,18 @@ private fun Context.uriOf(file: File): Uri? = try {
     null
 }
 
-private fun mimeOf(file: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
+fun mimeOf(file: File) = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.extension.lowercase()) ?: "application/octet-stream"
 
 fun Context.openFile(file: File): Boolean {
     val uri = uriOf(file) ?: return false
     return tryStart(Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
+}
+
+/** Sempre pergunta em qual app, mesmo que já exista um padrão. */
+fun Context.openWith(file: File): Boolean {
+    val uri = uriOf(file) ?: return false
+    val intent = Intent(Intent.ACTION_VIEW).setDataAndType(uri, mimeOf(file)).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    return tryStart(Intent.createChooser(intent, null).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
 }
 
 fun Context.shareFiles(files: List<File>): Boolean {

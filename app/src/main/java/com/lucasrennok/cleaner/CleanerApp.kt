@@ -14,6 +14,7 @@ import com.lucasrennok.cleaner.core.files.StorageScanner
 import com.lucasrennok.cleaner.core.files.TrashStore
 import com.lucasrennok.cleaner.core.integrity.IntegrityMonitor
 import com.lucasrennok.cleaner.core.logs.ErrorLogRepository
+import com.lucasrennok.cleaner.core.media.Previews
 import com.lucasrennok.cleaner.core.security.Finding
 import com.lucasrennok.cleaner.core.settings.SettingsStore
 import com.lucasrennok.cleaner.core.vault.DeviceKey
@@ -45,6 +46,12 @@ class AppGraph(
 
     /** Últimas análises, reaproveitadas pelo relatório. Somem ao fechar o app. */
     val lastStorage = MutableStateFlow<StorageReport?>(null)
+    /** Caminhos que saíram do lugar. Vazio quando algo foi criado. As listas abertas se atualizam por aqui. */
+    val filesChanged = MutableSharedFlow<Set<String>>(extraBufferCapacity = 16)
+    val previews by lazy { Previews(context) }
+
+    /** Itens tirados de um zip só para ver. */
+    val previewFolder by lazy { File(context.cacheDir, "previa") }
     val lastFindings = MutableStateFlow<List<Finding>?>(null)
     val guard by lazy { PathGuard(sharedVolumes(context)) }
     val trash by lazy { TrashStore(guard) }
@@ -83,6 +90,7 @@ open class CleanerApp : Application() {
         background.launch {
             val settings = graph.settings.current
             graph.errors.importPendingCrash()
+            graph.previewFolder.deleteRecursively()
             VigiaWorker.schedule(this@CleanerApp, settings.vigiaEnabled, settings.vigiaHours)
         }
     }

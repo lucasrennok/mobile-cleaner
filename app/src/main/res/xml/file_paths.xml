@@ -7,4 +7,8 @@
     <root-path
         name="volumes"
         path="storage/" />
+    <!-- Itens tirados de um zip só para ver. -->
+    <cache-path
+        name="previa"
+        path="previa/" />
 </paths>

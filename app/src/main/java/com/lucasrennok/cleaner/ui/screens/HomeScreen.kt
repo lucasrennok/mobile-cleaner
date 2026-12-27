@@ -80,7 +80,7 @@ fun HomeScreen(open: (Route) -> Unit) {
             }
         }
         Section("Ferramentas") {
-            Route.entries.filter { !it.inBar }.forEachIndexed { index, route ->
+            Route.entries.filter { !it.inBar && it.description.isNotEmpty() }.forEachIndexed { index, route ->
                 if (index > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 ItemRow(route.title, detail = route.description, icon = route.icon, onClick = { open(route) })
             }

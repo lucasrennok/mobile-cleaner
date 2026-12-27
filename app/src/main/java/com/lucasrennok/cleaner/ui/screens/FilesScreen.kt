@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -52,8 +53,9 @@ import com.lucasrennok.cleaner.ui.components.PrimaryButton
 import com.lucasrennok.cleaner.ui.components.SecondaryButton
 import com.lucasrennok.cleaner.ui.components.Working
 import com.lucasrennok.cleaner.ui.components.date
-import com.lucasrennok.cleaner.ui.components.iconOf
+import com.lucasrennok.cleaner.ui.components.FileThumb
 import com.lucasrennok.cleaner.ui.shareFiles
+import com.lucasrennok.cleaner.ui.viewer.viewerViewModel
 import java.io.File
 
 @Composable
@@ -64,6 +66,8 @@ fun FilesScreen() = NeedsStorage {
     var removing by remember { mutableStateOf<List<File>?>(null) }
     var newFolder by remember { mutableStateOf(false) }
     var zipping by remember { mutableStateOf(false) }
+    var renaming by remember { mutableStateOf<File?>(null) }
+    val viewer = viewerViewModel()
 
     // Outra tela ou outro app pode ter mudado a pasta.
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refresh() }
@@ -75,7 +79,7 @@ fun FilesScreen() = NeedsStorage {
         if (state.selected.isEmpty()) {
             BrowseBar(state, settings.showHidden, viewModel, onNewFolder = { newFolder = true })
         } else {
-            SelectionBar(state, viewModel, onRemove = { removing = state.selected.map(::File) }, onZip = { zipping = true })
+            SelectionBar(state, viewModel, onRemove = { removing = state.selected.map(::File) }, onZip = { zipping = true }, onRename = { renaming = File(state.selected.single()) })
         }
         if (state.loading) LinearProgressIndicator(Modifier.fillMaxWidth())
         state.busy?.let { Column(Modifier.padding(horizontal = 16.dp)) { Working(it, onCancel = { viewModel.cancelOperation() }) } }
@@ -83,7 +87,7 @@ fun FilesScreen() = NeedsStorage {
             state.note?.let { note -> item(key = "note") { Hint(note, Modifier.padding(16.dp)) } }
             if (state.entries.isEmpty() && state.note == null && !state.loading) item(key = "empty") { Hint("Pasta vazia.", Modifier.padding(16.dp)) }
             items(state.entries, key = { it.file.path }) { entry ->
-                EntryRow(entry, entry.file.path in state.selected, state.selected.isNotEmpty(), state.query != null, onTap = { viewModel.tap(entry) }, onToggle = { viewModel.toggle(entry) })
+                EntryRow(entry, entry.file.path in state.selected, state.selected.isNotEmpty(), state.query != null, onTap = { if (entry.isDirectory) viewModel.open(entry.file) else viewer.open(entry.file) }, onToggle = { viewModel.toggle(entry) })
             }
         }
         state.transfer?.let { transfer ->
@@ -98,7 +102,6 @@ fun FilesScreen() = NeedsStorage {
         }
     }
 
-    state.panel?.let { FilePanelSheet(it, state, viewModel, onRemove = { file -> removing = listOf(file) }) }
     removing?.let { files ->
         RemovalDialog(files.map { it.path }, settings.removalMode, onDismiss = { removing = null }) { mode ->
             removing = null
@@ -106,6 +109,9 @@ fun FilesScreen() = NeedsStorage {
         }
     }
     if (newFolder) TextDialog("Nova pasta", "Nome", "Criar", onDismiss = { newFolder = false }) { newFolder = false; viewModel.createFolder(it) }
+    renaming?.let { file ->
+        TextDialog("Renomear", "Nome", "Renomear", initial = file.name, onDismiss = { renaming = null }) { renaming = null; viewModel.rename(file, it) }
+    }
     if (zipping) TextDialog("Compactar em zip", "Senha (opcional)", "Compactar", allowEmpty = true, secret = true, onDismiss = { zipping = false }) {
         zipping = false
         viewModel.compress(state.selected.map(::File), it)
@@ -152,12 +158,13 @@ private fun pathLabel(state: FilesState): String {
 }
 
 @Composable
-private fun SelectionBar(state: FilesState, viewModel: FilesViewModel, onRemove: () -> Unit, onZip: () -> Unit) {
+private fun SelectionBar(state: FilesState, viewModel: FilesViewModel, onRemove: () -> Unit, onZip: () -> Unit, onRename: () -> Unit) {
     val context = LocalContext.current
     Row(Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.primaryContainer).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
         ActionIcon(R.drawable.ic_close, "Limpar seleção", onClick = viewModel::clearSelection)
         Text("${state.selected.size}", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        ActionIcon(R.drawable.ic_share, "Compartilhar") { context.shareFiles(state.selected.map(::File).filter { it.isFile }) }
+        ActionIcon(R.drawable.ic_share, "Enviar") { if (!context.shareFiles(state.selected.map(::File).filter { it.isFile })) viewModel.nothingToShare() }
+        if (state.selected.size == 1) ActionIcon(R.drawable.ic_edit, "Renomear", enabled = state.editable, onClick = onRename)
         ActionIcon(R.drawable.ic_copy, "Copiar") { viewModel.startTransfer(move = false) }
         ActionIcon(R.drawable.ic_move, "Mover", enabled = state.editable) { viewModel.startTransfer(move = true) }
         ActionIcon(R.drawable.ic_archive, "Compactar", enabled = state.editable, onClick = onZip)
@@ -175,8 +182,8 @@ private fun EntryRow(entry: FileEntry, selected: Boolean, selecting: Boolean, sh
             .heightIn(min = 60.dp).padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically
     ) {
-        if (entry.isDirectory) AppIcon(R.drawable.ic_folder, tint = MaterialTheme.colorScheme.primary)
-        else AppIcon(iconOf(entry.kind), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (entry.isDirectory) AppIcon(R.drawable.ic_folder, modifier = Modifier.size(44.dp).padding(8.dp), tint = MaterialTheme.colorScheme.primary)
+        else FileThumb(entry.file.path, entry.modifiedAt)
         Column(Modifier.weight(1f)) {
             Text(entry.name, maxLines = 1, overflow = TextOverflow.MiddleEllipsis)
             val detail = listOfNotNull(
