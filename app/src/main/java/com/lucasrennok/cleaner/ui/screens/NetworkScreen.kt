@@ -77,7 +77,8 @@ data class NetworkState(
     val usb: List<String> = emptyList(),
     val devices: List<LanDevice>? = null,
     val scanning: Int? = null,
-    val apps: List<BlockableApp> = emptyList(),
+    /** Null enquanto a lista não foi lida. */
+    val apps: List<BlockableApp>? = null,
     val opened: LanDevice? = null,
     val details: DeviceDetails? = null,
     val lookingUp: Boolean = false,
@@ -196,8 +197,9 @@ private fun FirewallTab(state: NetworkState, viewModel: NetworkViewModel) {
         }
     }
 
-    val all = remember(state.apps) { state.apps.mapTo(HashSet()) { it.packageName } }
-    val shown = remember(state.apps, search) { state.apps.filter { it.label.contains(search.trim(), ignoreCase = true) || it.packageName.contains(search.trim(), ignoreCase = true) } }
+    val apps = state.apps.orEmpty()
+    val all = remember(apps) { apps.mapTo(HashSet()) { it.packageName } }
+    val shown = remember(apps, search) { apps.filter { it.label.contains(search.trim(), ignoreCase = true) || it.packageName.contains(search.trim(), ignoreCase = true) } }
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(16.dp)) {
         item(key = "firewall") {
@@ -211,7 +213,7 @@ private fun FirewallTab(state: NetworkState, viewModel: NetworkViewModel) {
                 }
             }
         }
-        if (state.apps.isEmpty()) {
+        if (state.apps == null) {
             item(key = "loading") { Working("Lendo os apps") }
         } else {
             item(key = "search") {
@@ -220,13 +222,13 @@ private fun FirewallTab(state: NetworkState, viewModel: NetworkViewModel) {
                     leadingIcon = { AppIcon(R.drawable.ic_search) }, trailingIcon = { if (search.isNotEmpty()) ActionIcon(R.drawable.ic_close, "Limpar busca") { search = "" } }
                 )
             }
-            if (search.isBlank()) item(key = "all") {
+            if (search.isBlank() && apps.isNotEmpty()) item(key = "all") {
                 ItemRow("Todos os apps (${all.size})", detail = "Ligações e SMS continuam. Um app instalado depois começa com internet.") {
                     Switch(settings.blockedApps.containsAll(all), { change(all, it) }, Modifier.semantics { contentDescription = "Bloquear internet de todos os apps" })
                 }
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
-            if (shown.isEmpty()) item(key = "none") { Hint("Nenhum app com esse nome.", Modifier.padding(vertical = 16.dp)) }
+            if (shown.isEmpty()) item(key = "none") { Hint(if (apps.isEmpty()) "Nenhum app instalado usa a internet." else "Nenhum app com esse nome.", Modifier.padding(vertical = 16.dp)) }
         }
         items(shown, key = { it.packageName }) { app ->
             val blocked = app.packageName in settings.blockedApps
