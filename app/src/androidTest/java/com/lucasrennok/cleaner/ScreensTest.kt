@@ -94,7 +94,7 @@ class ScreensTest {
     }
 
     @Test fun limparMandaParaALixeiraERestaurarTrazDeVolta() {
-        val old = File(volume, "Teste/sobra.tmp").apply { parentFile!!.mkdirs(); writeText("x".repeat(5000)); setLastModified(System.currentTimeMillis() - TimeUnit.DAYS.toMillis(5)) }
+        val old = File(volume, "Teste/sobra.tmp").apply { parentFile!!.mkdirs(); writeText("x".repeat(5000)); setLastModified(OLD_WITH_FRACTION) }
         val kept = File(volume, "Teste/foto.jpg").apply { writeText("fica") }
         open(Route.CLEANER)
         tap("Analisar")
@@ -159,6 +159,9 @@ class ScreensTest {
     private fun isSecure() = compose.activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0
 
     private companion object {
+        /** Cinco dias atrás e com fração de segundo, como nos arquivos de verdade. */
+        val OLD_WITH_FRACTION = (System.currentTimeMillis() - TimeUnit.DAYS.toMillis(5)) / 1000 * 1000 + 457
+
         const val WAIT = 60_000L
         const val MASTER = "quatro palavras bem longas"
     }

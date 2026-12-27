@@ -261,9 +261,9 @@ class FilesViewModel(graph: AppGraph) : BaseViewModel(graph) {
     }
 
     fun remove(files: List<File>, mode: RemovalMode) = run("Apagando", "Não foi possível apagar.") {
-        val plan = CleanupPlan(files.map { FoundFile(it.path, it.length().takeIf { _ -> it.isFile } ?: 0, it.lastModified()) })
+        val plan = CleanupPlan(files.map(FoundFile::of))
         val result = graph.cleanup.run(plan, mode)
-        if (result.failures.isNotEmpty()) graph.errors.record("${count(result.failures.size, "item", "itens")} não puderam ser apagados.", result.failures.joinToString("\n"))
+        if (result.failures.isNotEmpty()) graph.errors.record("Não foi possível apagar ${count(result.failures.size, "item", "itens")}.", result.failures.joinToString("\n"))
         _state.update { it.copy(panel = null, selected = emptySet()) }
         say(
             when {

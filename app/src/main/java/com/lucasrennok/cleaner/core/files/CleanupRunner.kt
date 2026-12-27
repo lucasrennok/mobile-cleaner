@@ -40,9 +40,12 @@ class CleanupRunner(private val guard: PathGuard, private val trash: TrashStore,
         val file = File(item.path)
         if (!guard.canRemove(file)) return "caminho protegido"
         if (!file.exists()) return "não existe mais"
-        if (file.isFile && (file.length() != item.sizeBytes || file.lastModified() != item.modifiedAt)) {
-            return "mudou depois da análise"
+        val current = try {
+            FoundFile.of(file)
+        } catch (_: IOException) {
+            return "não pôde ser lido"
         }
+        if (file.isFile && current != item) return "mudou depois da análise"
         return when (mode) {
             RemovalMode.TRASH -> try {
                 trash.moveToTrash(file)

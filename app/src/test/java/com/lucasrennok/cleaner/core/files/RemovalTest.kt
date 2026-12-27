@@ -21,7 +21,7 @@ class RemovalTest {
     private val runner by lazy { CleanupRunner(guard, trash, Shredder(guard)) }
 
     private fun file(path: String, text: String = "conteúdo") = File(volume, path).apply { parentFile!!.mkdirs(); writeText(text) }
-    private fun found(file: File) = FoundFile(file.path, if (file.isFile) file.length() else 0, file.lastModified())
+    private fun found(file: File) = FoundFile.of(file)
 
     @Test fun `a lixeira devolve o arquivo ao lugar`() {
         val original = file("Download/nota.txt")

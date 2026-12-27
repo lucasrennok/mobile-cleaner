@@ -37,6 +37,18 @@ enum class CleanupCategory(val label: String, val explanation: String, val safeB
 
 data class FoundFile(val path: String, val sizeBytes: Long, val modifiedAt: Long) {
     val name: String get() = path.substringAfterLast('/')
+
+    companion object {
+        /**
+         * Toda leitura de data passa por aqui ou por BasicFileAttributes. No Android, File.lastModified() perde a
+         * fração de segundo e, comparado com a análise, faria todo arquivo parecer alterado.
+         */
+        @Throws(IOException::class)
+        fun of(file: File): FoundFile {
+            val attributes = Files.readAttributes(file.toPath(), BasicFileAttributes::class.java)
+            return FoundFile(file.path, if (attributes.isDirectory) 0 else attributes.size(), attributes.lastModifiedTime().toMillis())
+        }
+    }
 }
 
 data class StorageReport(
