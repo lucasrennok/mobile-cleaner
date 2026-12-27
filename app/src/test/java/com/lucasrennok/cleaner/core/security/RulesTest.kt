@@ -28,7 +28,7 @@ class RulesTest {
         AppFacts(permissions.map { "android.permission.$it" }.toSet(), targetSdk = target, debuggable = false, fromStore = store)
 
     private fun app(name: String, facts: AppFacts, system: Boolean = false) =
-        InstalledApp(name, name, "1", AppGroup.USER, system, 0, null, null, null, 0, facts)
+        InstalledApp(name, name, "1", AppGroup.USER, system, 0, null, null, null, 0, true, facts)
 
     @Test fun `celular em ordem nao tem alerta`() = assertTrue(DeviceAudit.evaluate(safe, today).all { it.severity == Severity.OK })
 
@@ -57,6 +57,31 @@ class RulesTest {
         assertEquals(RiskLevel.LOW, AppRisk.evaluate(facts("CAMERA", "RECORD_AUDIO", "READ_CONTACTS", store = true)).level)
         assertEquals(RiskLevel.LOW, AppRisk.evaluate(facts("CAMERA")).level)
         assertEquals(RiskLevel.LOW, AppRisk.evaluate(facts("READ_SMS", "RECEIVE_SMS", "SEND_SMS", store = true).copy(isSystem = true)).level)
+    }
+
+    @Test fun `apps honestos que pedem muito nao viram risco alto`() {
+        // Gerenciador de arquivos, mensageiro e o próprio app, todos instalados por fora da loja.
+        val fileManager = facts("REQUEST_INSTALL_PACKAGES", "MANAGE_EXTERNAL_STORAGE", "QUERY_ALL_PACKAGES", "CAMERA")
+        assertEquals(RiskLevel.LOW, AppRisk.evaluate(fileManager).level)
+        val messenger = facts("CAMERA", "RECORD_AUDIO", "READ_CONTACTS", "SYSTEM_ALERT_WINDOW", "REQUEST_INSTALL_PACKAGES")
+        assertEquals(RiskLevel.MEDIUM, AppRisk.evaluate(messenger).level)
+        assertEquals(RiskLevel.LOW, AppRisk.evaluate(messenger.copy(isThisApp = true)).level)
+        assertEquals(RiskLevel.LOW, AppRisk.evaluate(messenger.copy(sameSignatureAsInstalled = true)).level)
+    }
+
+    @Test fun `permissao pedida mas desligada nao conta`() {
+        val asked = facts("BIND_ACCESSIBILITY_SERVICE", "RECEIVE_SMS", "SYSTEM_ALERT_WINDOW")
+        assertEquals(RiskLevel.LOW, AppRisk.evaluate(asked.copy(activePermissions = emptySet())).level)
+        assertEquals(RiskLevel.HIGH, AppRisk.evaluate(asked.copy(activePermissions = setOf(AppRisk.ACCESSIBILITY))).level)
+    }
+
+    @Test fun `confiar vale ate o app ganhar uma permissao nova`() {
+        val today = app("conhecido", facts("RECEIVE_SMS", "SYSTEM_ALERT_WINDOW"))
+        assertTrue(today.needsAttention(emptySet()))
+        val trusted = setOf(today.trustKey)
+        assertTrue(!today.needsAttention(trusted))
+        assertTrue(app("conhecido", facts("RECEIVE_SMS", "SYSTEM_ALERT_WINDOW", "BIND_ACCESSIBILITY_SERVICE")).needsAttention(trusted))
+        assertTrue(app("outro", facts("RECEIVE_SMS", "SYSTEM_ALERT_WINDOW")).needsAttention(trusted))
     }
 
     @Test fun `assinatura diferente e sempre risco alto`() {

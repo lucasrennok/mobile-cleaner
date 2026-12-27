@@ -113,7 +113,7 @@ object DeviceAudit {
         }
         if (facts.vpnActive) add(Finding("vpn", Severity.INFO, "VPN ativa", "Todo o tráfego passa por ela, ou pelo Bloqueio de internet deste app.", "Confira se foi você que ligou.", Settings.ACTION_VPN_SETTINGS))
         if (facts.riskyApps.isNotEmpty()) add(
-            Finding("apps", Severity.WARNING, "Apps com sinais de risco", facts.riskyApps.joinToString(), "Veja o motivo de cada um na tela Apps.")
+            Finding("apps", Severity.WARNING, "Apps com sinais de risco", facts.riskyApps.joinToString(), "Veja o motivo de cada um. Se você conhece o app, toque nele e marque que confia.")
         )
     }.sortedByDescending { it.severity }
 
@@ -136,7 +136,7 @@ object DeviceAudit {
 }
 
 class DeviceFactsReader(private val context: Context) {
-    fun read(apps: List<InstalledApp>): DeviceFacts {
+    fun read(apps: List<InstalledApp>, trusted: Set<String>): DeviceFacts {
         val labels = apps.associate { it.packageName to it.label }
         val system = apps.filter { it.isSystem }.mapTo(HashSet()) { it.packageName }
         fun thirdParty(packages: List<String>) = packages.distinct().filter { it !in system && it != context.packageName }.map { labels[it] ?: it }
@@ -153,7 +153,7 @@ class DeviceFactsReader(private val context: Context) {
             userCertificates = userCertificates(),
             wifiSecurity = WifiSecurity.current(context),
             vpnActive = vpnActive(),
-            riskyApps = apps.filter { it.risk.level == RiskLevel.HIGH && it.packageName != context.packageName }.map { it.label }
+            riskyApps = apps.filter { it.risk.level == RiskLevel.HIGH && it.needsAttention(trusted) }.map { it.label }
         )
     }
 

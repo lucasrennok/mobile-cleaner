@@ -3,6 +3,7 @@ package com.lucasrennok.cleaner.core.apps
 import android.accessibilityservice.AccessibilityService
 import android.app.AppOpsManager
 import android.app.admin.DeviceAdminReceiver
+import android.app.admin.DevicePolicyManager
 import android.app.usage.StorageStatsManager
 import android.app.usage.UsageStatsManager
 import android.content.Context
@@ -13,6 +14,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Process
 import android.os.storage.StorageManager
+import android.provider.Settings
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.TimeUnit
@@ -30,9 +32,15 @@ data class InstalledApp(
     val lastUsedAt: Long?,
     val installer: String?,
     val installedAt: Long,
+    val hasLauncher: Boolean,
     val facts: AppFacts
 ) {
     val risk: RiskReport = AppRisk.evaluate(facts)
+
+    /** A confiança vale para o app como ele está hoje: se ganhar uma permissão nova, o aviso volta. */
+    val trustKey: String get() = "$packageName|${risk.signals.sorted().joinToString(",")}"
+
+    fun needsAttention(trusted: Set<String>): Boolean = risk.level != RiskLevel.LOW && trustKey !in trusted
 }
 
 object AppGroups {
@@ -82,18 +90,22 @@ class AppCatalog(private val context: Context) {
         val detailed = hasUsageAccess
         val lastUse = if (detailed) lastUse() else emptyMap()
         val special = specialServices()
+        val enabled = enabledServices()
+        val launchers = launchers()
         return packages.getInstalledPackages(PackageManager.GET_PERMISSIONS)
             .asSequence()
             .takeWhile { isActive() }
-            .mapNotNull { info -> info.applicationInfo?.let { read(info, it, detailed, lastUse, special) } }
+            .mapNotNull { info -> info.applicationInfo?.let { read(info, it, stats = if (detailed) stats(it) else null, lastUse[info.packageName], special, enabled, launchers) } }
             .sortedByDescending { it.sizeBytes }
             .toList()
     }
 
-    private fun read(info: PackageInfo, app: ApplicationInfo, detailed: Boolean, lastUse: Map<String, Long>, special: Map<String, Set<String>>): InstalledApp {
+    private fun read(
+        info: PackageInfo, app: ApplicationInfo, stats: Pair<Long, Long>?, lastUsedAt: Long?,
+        special: Map<String, Set<String>>, enabled: Map<String, Set<String>>, launchers: Set<String>
+    ): InstalledApp {
         val isSystem = app.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP) != 0
         val installer = installerOf(info.packageName)
-        val stats = if (detailed) stats(app) else null
         return InstalledApp(
             packageName = info.packageName,
             label = app.loadLabel(packages).toString(),
@@ -102,16 +114,18 @@ class AppCatalog(private val context: Context) {
             isSystem = isSystem,
             sizeBytes = stats?.first ?: apkSize(app),
             cacheBytes = stats?.second,
-            lastUsedAt = lastUse[info.packageName],
+            lastUsedAt = lastUsedAt,
             installer = installer,
             installedAt = info.firstInstallTime,
+            hasLauncher = info.packageName in launchers,
             facts = AppFacts(
                 requestedPermissions = info.requestedPermissions.orEmpty().toSet() + special[info.packageName].orEmpty(),
-                grantedPermissions = granted(info),
+                activePermissions = granted(info) + enabled[info.packageName].orEmpty(),
                 targetSdk = app.targetSdkVersion,
                 debuggable = app.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0,
                 fromStore = isSystem || installer in AppRisk.STORES,
-                isSystem = isSystem
+                isSystem = isSystem,
+                isThisApp = info.packageName == context.packageName
             )
         )
     }
@@ -124,6 +138,17 @@ class AppCatalog(private val context: Context) {
             .map { it.activityInfo.packageName to AppRisk.DEVICE_ADMIN }
         return (accessibility + admins).groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
     }
+
+    /** Os mesmos serviços, mas só os que o usuário ligou. */
+    private fun enabledServices(): Map<String, Set<String>> {
+        val accessibility = Settings.Secure.getString(context.contentResolver, Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES).orEmpty()
+            .split(':').filter { '/' in it }.map { it.substringBefore('/') to AppRisk.ACCESSIBILITY }
+        val admins = context.getSystemService(DevicePolicyManager::class.java).activeAdmins.orEmpty().map { it.packageName to AppRisk.DEVICE_ADMIN }
+        return (accessibility + admins).groupBy({ it.first }, { it.second }).mapValues { it.value.toSet() }
+    }
+
+    private fun launchers(): Set<String> = packages.queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER), 0)
+        .mapTo(HashSet()) { it.activityInfo.packageName }
 
     private fun granted(info: PackageInfo): Set<String> {
         val flags = info.requestedPermissionsFlags ?: return emptySet()
