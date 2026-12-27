@@ -180,7 +180,7 @@ class NearbyWifi(private val context: Context) {
 
     private fun describe(result: ScanResult): NearbyNetwork {
         val wps = if (Build.VERSION.SDK_INT >= 30) {
-            WpsInfo.parse(result.informationElements.map { element -> element.id to element.bytes.let { buffer -> ByteArray(buffer.remaining()).also(buffer::get) } })
+            WpsInfo.parse(elementsOf(result).map { element -> element.id to element.bytes.let { buffer -> ByteArray(buffer.remaining()).also(buffer::get) } })
         } else {
             null
         }
@@ -211,6 +211,14 @@ class NearbyWifi(private val context: Context) {
             },
             seenAt = System.currentTimeMillis() - SystemClock.elapsedRealtime() + result.timestamp / 1000
         )
+    }
+
+    /** Uma rede vista sem nenhum bloco de dados faz o próprio Android falhar aqui, em vez de devolver uma lista vazia. */
+    @RequiresApi(30)
+    private fun elementsOf(result: ScanResult): List<ScanResult.InformationElement> = try {
+        result.informationElements
+    } catch (_: NullPointerException) {
+        emptyList()
     }
 
     private fun nameOf(result: ScanResult): String {
