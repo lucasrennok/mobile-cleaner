@@ -224,17 +224,20 @@ class ScreensTest {
         open(Route.NETWORK)
         waitFor("IP público")
         tap("Ao redor")
-        compose.waitUntil(WAIT) { listOf("O Android pede a localização", "Procurar rede", "A localização está desligada").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
+        compose.waitUntil(WAIT) { listOf("O Android pede a localização", "Procurar rede", "A localização está desligada", "O Wi-Fi está desligado").any { compose.onAllNodesWithText(it).fetchSemanticsNodes().isNotEmpty() } }
         tap("Salvas")
-        waitFor("Instalar o Shizuku")
-        waitFor("Ler QR Code de uma imagem")
+        waitFor("Ver as redes salvas aqui")
+        // Em tela pequena o segundo cartão fica abaixo do que aparece, e a lista só cria o que está visível.
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Ler QR Code de uma imagem"))
     }
 
     private fun waitForDescription(text: String) = compose.waitUntil(WAIT) { compose.onAllNodes(hasContentDescription(text)).fetchSemanticsNodes().isNotEmpty() }
 
     @Test fun procurarNoBloqueioDeInternet() {
         open(Route.NETWORK)
-        tap("Bloqueio")
+        waitFor("Bloqueio")
+        compose.onNodeWithText("Bloqueio").performScrollTo().performClick()
+        waitFor("Bloqueio de internet")
         compose.waitUntil(WAIT) { runCatching { compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Procurar app")) }.isSuccess }
         compose.onNode(hasText("Procurar app")).performTextInput("zzzz")
         compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText("Nenhum app com esse nome."))
