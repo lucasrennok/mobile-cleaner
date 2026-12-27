@@ -38,6 +38,17 @@ data class NotificationEntity(
     val createdAt: Long
 )
 
+/** Arquivo que o usuário pediu para vigiar. O código é o SHA-256 do dia em que entrou na lista. */
+@Entity(tableName = "integrity_files")
+data class IntegrityEntity(
+    @PrimaryKey val path: String,
+    val sha256: String,
+    val sizeBytes: Long,
+    val addedAt: Long,
+    val checkedAt: Long,
+    val status: String
+)
+
 @Dao
 interface CleanerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -64,11 +75,15 @@ interface CleanerDao {
         WHERE category = :category
           AND targetRoute = :targetRoute
           AND createdAt >= :sinceMillis
+          AND title = :title
+          AND message = :message
         """
     )
     suspend fun countRecentDuplicateNotifications(
         category: String,
         targetRoute: String,
+        title: String,
+        message: String,
         sinceMillis: Long
     ): Int
 
@@ -77,9 +92,18 @@ interface CleanerDao {
 
     @Query("DELETE FROM notifications WHERE createdAt < :cutoffMillis")
     suspend fun deleteNotificationsOlderThan(cutoffMillis: Long): Int
+
+    @Query("SELECT * FROM integrity_files ORDER BY path")
+    suspend fun selectIntegrityFiles(): List<IntegrityEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertIntegrityFile(entity: IntegrityEntity)
+
+    @Query("DELETE FROM integrity_files WHERE path = :path")
+    suspend fun deleteIntegrityFile(path: String)
 }
 
-@Database(entities = [ErrorLogEntity::class, NotificationEntity::class], version = 2, exportSchema = true)
+@Database(entities = [ErrorLogEntity::class, NotificationEntity::class, IntegrityEntity::class], version = 3, exportSchema = true)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun cleanerDao(): CleanerDao
 
@@ -99,15 +123,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
-        @Volatile private var instance: AppDatabase? = null
-
-        fun getInstance(context: Context): AppDatabase =
-            instance ?: synchronized(this) {
-                instance ?: Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
-                    .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
-                    .addMigrations(MIGRATION_1_2)
-                    .build()
-                    .also { instance = it }
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `integrity_files` (
+                        `path` TEXT NOT NULL, `sha256` TEXT NOT NULL, `sizeBytes` INTEGER NOT NULL,
+                        `addedAt` INTEGER NOT NULL, `checkedAt` INTEGER NOT NULL, `status` TEXT NOT NULL,
+                        PRIMARY KEY(`path`)
+                    )
+                    """.trimIndent()
+                )
             }
+        }
+
+        fun open(context: Context): AppDatabase =
+            Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, DB_NAME)
+                .setJournalMode(JournalMode.WRITE_AHEAD_LOGGING)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                .build()
     }
 }
