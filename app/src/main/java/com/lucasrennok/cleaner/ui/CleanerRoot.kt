@@ -19,6 +19,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lucasrennok.cleaner.R
 import com.lucasrennok.cleaner.ui.components.ActionIcon
@@ -62,7 +63,7 @@ fun CleanerRoot(viewModel: MainViewModel) {
                         selected = stack.last { it.inBar } == item,
                         onClick = { viewModel.open(item) },
                         icon = { AppIcon(item.icon) },
-                        label = { Text(item.title, maxLines = 1) }
+                        label = { Text(item.title, maxLines = 1, softWrap = false, style = MaterialTheme.typography.labelSmall, letterSpacing = 0.sp) }
                     )
                 }
             }
