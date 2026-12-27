@@ -120,7 +120,7 @@ class CleanViewModel(graph: AppGraph) : BaseViewModel(graph) {
         _state.update { it.copy(removing = 0 to plan.items.size) }
         work("A limpeza não terminou.", onEnd = { _state.update { it.copy(removing = null) } }) {
             val result = graph.cleanup.run(plan, mode) { done -> _state.update { it.copy(removing = done to plan.items.size) } }
-            if (result.failures.isNotEmpty()) graph.errors.record("${count(result.failures.size, "item", "itens")} não puderam ser apagados.", result.failures.joinToString("\n"))
+            if (result.failures.isNotEmpty()) graph.errors.record("Não foi possível apagar ${count(result.failures.size, "item", "itens")}.", result.failures.joinToString("\n"))
             forget(plan.items.map { it.path }.toSet() - result.failures.map { it.substringBeforeLast(": ") }.toSet())
             val what = if (mode == RemovalMode.TRASH) "na lixeira" else "liberados"
             val problems = if (result.failures.isEmpty()) "" else " ${result.failures.size} com erro, veja em Alertas e erros."
@@ -240,7 +240,7 @@ private fun SpaceList(report: StorageReport, viewModel: CleanViewModel, modifier
     LazyColumn(modifier, contentPadding = PaddingValues(16.dp)) {
         item {
             Text("${size(report.totalBytes)} em ${report.totalFiles} arquivos", style = MaterialTheme.typography.titleMedium)
-            Hint("Apps instalados ficam na tela Apps." + if (report.unreadable > 0) " ${count(report.unreadable, "item", "itens")} não puderam ser lidos." else "")
+            Hint("Apps instalados ficam na tela Apps." + if (report.unreadable > 0) " Sem acesso a ${count(report.unreadable, "item", "itens")}." else "")
         }
         item { Text("Por tipo", Modifier.padding(top = 20.dp, bottom = 8.dp), style = MaterialTheme.typography.titleSmall) }
         items(report.bytesByKind.entries.sortedByDescending { it.value }) { (kind, bytes) -> Meter(kind.label, bytes, report.totalBytes) }

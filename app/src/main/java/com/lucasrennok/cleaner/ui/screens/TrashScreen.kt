@@ -51,7 +51,7 @@ class TrashViewModel(graph: AppGraph) : BaseViewModel(graph) {
 
     fun purge(items: List<TrashItem>) = work("Não foi possível apagar tudo.", onEnd = { load() }) {
         val failed = items.count { !graph.trash.purge(it.id) }
-        if (failed > 0) throw IOException("${count(failed, "item", "itens")} não puderam ser apagados.")
+        if (failed > 0) throw IOException("Não foi possível apagar ${count(failed, "item", "itens")}.")
         say("${size(items.sumOf { it.sizeBytes })} liberados.")
     }
 }
