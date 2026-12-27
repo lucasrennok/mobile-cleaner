@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.MobileCleaner" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:colorAccent">#5AD1B8</item>
+    </style>
+</resources>
